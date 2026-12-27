@@ -86,6 +86,7 @@ class DevelopmentalState:
     cycle: int
     snapshot: GraphSnapshot
     last_event: GrowthEvent | None
+    phenotype_theta: tuple[float, ...]
 
 
 @dataclass(frozen=True)
