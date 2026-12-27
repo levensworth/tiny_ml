@@ -4,94 +4,101 @@ Implement the shared node programs here. The simulation talks only to
 `INdpEngine` and never imports this module.
 """
 
+from __future__ import annotations
 
-import torch.nn as nn
 import torch
+import torch.nn as nn
 
-from tiny_ml.domain import NodeView
+from tiny_ml.domain.ndp import NodeView, Theta
 
-
-
-class ReplicatorModel:
-    """Representation of the model which decides whether to replicate a node.
-
-    This model is responsible for deciding whether to replicate a node based on its embedding.
-    It is a simple MLP that takes in the embedding of the node and outputs a probability of replication.
-    The probability is then used to decide whether to replicate the node.
-    """
-    def __init__(self, mlp: "SimpleMLP") -> None:
-        self.mlp = _SimpleMLP(n_nodes, embedding_dim)
-        self.mlp.update(embedding_theta)
-
-    def should_replicate(self, node: NodeView) -> bool:
-        return self.mlp(torch.tensor(node.embedding)) > 0.5
-
-
-    def update_model_weights(self, theta: tuple[float, ...]) -> None:
-        self.mlp.update(theta)
-
-class EdgeWeightModel:
-    """Representation of the model which decides the weight of an edge between two nodes.
-
-    This model is responsible for deciding the weight of an edge between two nodes based on their embeddings.
-    It is a simple MLP that takes in the embeddings of the two nodes and outputs a weight.
-    The weight is then used to determine the weight of the edge between the two nodes.
-    """
-    def __init__(self, mlp: "SimpleMLP") -> None:
-        self.mlp = mlp
-
-    def get_weight(self, src: NodeView, dst: NodeView) -> float:
-        return self.mlp(torch.tensor([src.embedding, dst.embedding]))
-
-    def update_model_weights(self, theta: tuple[float, ...]) -> None:
-        self.mlp.update(theta)
-
-
-class GNCAModel:
-    """Representation of the model which updates the node embedding based on the neighbouring activations 
-    in a graph convolution.
-    """
-
-    def __init__(self, mlp: "SimpleMLP") -> None:
-        self.mlp = mlp
-
-    def create_new_embeddings(self, node: NodeView) -> NodeView:
-        update = self.mlp(torch.tensor(node.embedding))
-        new_embedding = tuple(node.embedding[i] + update[i] for i in range(len(node.embedding)))
-        return NodeView(
-            id=node.id,
-            embedding=new_embedding
-        )
-
-    def update_model_weights(self, theta: tuple[float, ...]) -> None:
-        self.mlp.update(theta)
-
-        
-    
 
 class SimpleMLP(nn.Module):
     def __init__(self, layer_sizes: tuple[int, ...]) -> None:
         super().__init__()
+        if len(layer_sizes) < 2:
+            raise ValueError("layer_sizes must contain at least input and output dims")
         self.layer_sizes = layer_sizes
-        self.layers = [nn.Tanh() for i in range(len(layer_sizes)-2)] + [nn.Linear(layer_sizes[-2], layer_sizes[-1])]
+        layers: list[nn.Module] = []
+        for index, (in_dim, out_dim) in enumerate(
+            zip(layer_sizes[:-1], layer_sizes[1:], strict=True)
+        ):
+            layers.append(nn.Linear(in_dim, out_dim))
+            if index < len(layer_sizes) - 2:
+                layers.append(nn.Tanh())
+        self.layers = nn.ModuleList(layers)
 
     @classmethod
-    def from_weights(cls, layer_sizes: tuple[int, ...], flattened_weights: tuple[float, ...]) -> "SimpleMLP":
+    def from_weights(
+        cls,
+        layer_sizes: tuple[int, ...],
+        flattened_weights: Theta,
+    ) -> SimpleMLP:
         mlp = cls(layer_sizes)
-        mlp._set_weights(layer_sizes, flattened_weights)
+        mlp.load_theta(flattened_weights)
         return mlp
 
-    def get_weights(self) -> tuple[float, ...]:
-        return tuple(layer.weight.data.flatten() for layer in self.layers)
-    
+    def get_weights(self) -> Theta:
+        values: list[float] = []
+        for parameter in self.parameters():
+            values.extend(parameter.detach().reshape(-1).tolist())
+        return tuple(float(value) for value in values)
+
+    def load_theta(self, theta: Theta) -> None:
+        offset = 0
+        for parameter in self.parameters():
+            width = parameter.numel()
+            chunk = theta[offset : offset + width]
+            if len(chunk) != width:
+                raise ValueError("theta is too short for this MLP")
+            parameter.data.copy_(
+                torch.tensor(chunk, dtype=parameter.dtype).view_as(parameter)
+            )
+            offset += width
+        if offset != len(theta):
+            raise ValueError("theta is too long for this MLP")
+
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         for layer in self.layers:
             x = layer(x)
         return x
 
-    def _set_weights(self, layers_sizes: tuple[int, ...], flattened_weights: tuple[float, ...]) -> None:
-        for i in range(len(layers_sizes)-1):
-            self.layers[i].weight.data = flattened_weights[i*layers_sizes[i]:(i+1)*layers_sizes[i+1]]
+
+class ReplicatorModel:
+    def __init__(self, mlp: SimpleMLP) -> None:
+        self.mlp = mlp
+
+    def should_replicate(self, node: NodeView) -> bool:
+        output = self.mlp(torch.tensor(node.embedding, dtype=torch.float32))
+        return bool(output.reshape(-1)[0].item() > 0.0)
+
+    def update_model_weights(self, theta: Theta) -> None:
+        self.mlp.load_theta(theta)
 
 
+class EdgeWeightModel:
+    def __init__(self, mlp: SimpleMLP) -> None:
+        self.mlp = mlp
 
+    def get_weight(self, src: NodeView, dst: NodeView) -> float:
+        features = torch.tensor(src.embedding + dst.embedding, dtype=torch.float32)
+        output = self.mlp(features)
+        return float(output.reshape(-1)[0].item())
+
+    def update_model_weights(self, theta: Theta) -> None:
+        self.mlp.load_theta(theta)
+
+
+class GNCAModel:
+    def __init__(self, mlp: SimpleMLP) -> None:
+        self.mlp = mlp
+
+    def create_new_embeddings(self, node: NodeView) -> NodeView:
+        update = self.mlp(torch.tensor(node.embedding, dtype=torch.float32))
+        delta = tuple(float(value) for value in update.reshape(-1).tolist())
+        new_embedding = tuple(
+            node.embedding[index] + delta[index] for index in range(len(node.embedding))
+        )
+        return NodeView(id=node.id, embedding=new_embedding)
+
+    def update_model_weights(self, theta: Theta) -> None:
+        self.mlp.load_theta(theta)

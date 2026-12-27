@@ -3,6 +3,7 @@ from __future__ import annotations
 from tiny_ml.domain.ndp import (
     ActionKind,
     EdgeView,
+    Genome,
     NodeRole,
     SeedSpec,
     TaskKind,
@@ -28,6 +29,14 @@ def test_seed_spec_defaults_to_undirected_graph() -> None:
     spec = SeedSpec(n_nodes=1, embedding_dim=1)
     assert spec.directed is False
     assert spec.initial_embeddings is None
+    assert spec.genome is None
+
+
+def test_seed_spec_can_carry_the_initial_genome() -> None:
+    genome = Genome(theta=(0.1, -0.2, 0.3))
+    spec = SeedSpec(n_nodes=1, embedding_dim=1, genome=genome)
+    assert spec.genome == genome
+    assert spec.genome.theta == (0.1, -0.2, 0.3)
 
 
 def test_io_ids_use_first_inputs_and_last_outputs() -> None:

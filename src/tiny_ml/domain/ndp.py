@@ -25,6 +25,12 @@ type Outputs = tuple[float, ...]
 type Action = int | tuple[float, ...]
 type Embedding = tuple[float, ...]
 type WeightMatrix = tuple[tuple[float, ...], ...]
+type Theta = tuple[float, ...]
+
+
+@dataclass(frozen=True)
+class Genome:
+    theta: Theta
 
 
 @dataclass(frozen=True)
@@ -43,6 +49,7 @@ class SeedSpec:
     embedding_dim: int
     initial_embeddings: tuple[Embedding, ...] | None = None
     directed: bool = False
+    genome: Genome | None = None
 
 
 @dataclass(frozen=True)
@@ -86,7 +93,7 @@ class DevelopmentalState:
     cycle: int
     snapshot: GraphSnapshot
     last_event: GrowthEvent | None
-    phenotype_theta: tuple[float, ...]
+    genome: Genome
 
 
 @dataclass(frozen=True)

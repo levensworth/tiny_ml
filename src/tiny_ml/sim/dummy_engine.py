@@ -12,6 +12,7 @@ from tiny_ml.domain.interfaces import INdpEngine
 from tiny_ml.domain.ndp import (
     DevelopmentalState,
     EdgeView,
+    Genome,
     GraphSnapshot,
     GrowthEvent,
     NodeView,
@@ -25,6 +26,8 @@ from tiny_ml.domain.ndp import (
     undirected_diameter,
     weight_matrix_from_edges,
 )
+
+_DUMMY_GENOME = Genome(theta=())
 
 
 def _seed_embeddings(seed_spec: SeedSpec) -> tuple[tuple[float, ...], ...]:
@@ -72,7 +75,13 @@ class DummyNdpEngine(INdpEngine):
         embeddings = _seed_embeddings(seed_spec)
         edges = _complete_edges(seed_spec.n_nodes)
         snapshot = _snapshot(cycle=0, embeddings=embeddings, edges=edges)
-        return DevelopmentalState(cycle=0, snapshot=snapshot, last_event=None)
+        genome = seed_spec.genome if seed_spec.genome is not None else _DUMMY_GENOME
+        return DevelopmentalState(
+            cycle=0,
+            snapshot=snapshot,
+            last_event=None,
+            genome=genome,
+        )
 
     def grow_step(self, state: DevelopmentalState) -> DevelopmentalState:
         snapshot = state.snapshot
@@ -92,6 +101,7 @@ class DummyNdpEngine(INdpEngine):
                 cycle=state.cycle + 1,
                 snapshot=next_snapshot,
                 last_event=event,
+                genome=state.genome,
             )
 
         parent_id = snapshot.n_nodes - 1
@@ -113,6 +123,7 @@ class DummyNdpEngine(INdpEngine):
             cycle=state.cycle + 1,
             snapshot=next_snapshot,
             last_event=event,
+            genome=state.genome,
         )
 
     def snapshot(self, state: DevelopmentalState) -> GraphSnapshot:
