@@ -28,8 +28,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.generations < 1:
         raise ValueError("generations must be >= 1")
-    if args.popsize < 1:
-        raise ValueError("popsize must be >= 1")
+    if args.popsize < 2:
+        raise ValueError("popsize must be >= 2")
 
     np.random.seed(args.seed)
     engine = NdpEngine()
@@ -39,7 +39,8 @@ def main(argv: list[str] | None = None) -> int:
     trainer = CMAES(
         mu=tuple(0.0 for _ in range(genome_size)),
         sigma=args.sigma,
-        covariance=np.eye(genome_size) * (args.sigma**2),
+        covariance=np.eye(genome_size),
+        popsize=args.popsize,
     )
 
     try:
