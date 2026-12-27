@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import argparse
 
-from tiny_ml.domain.ndp import SeedSpec
-from tiny_ml.sim.dummy_engine import DummyNdpEngine
-from tiny_ml.sim.growth_lab import GrowthLab
+import numpy as np
+
+from tiny_ml.domain.ndp import Genome, SeedSpec
+from tiny_ml.engine.genome import layout_for_seed
+from tiny_ml.engine.growth import NdpEngine
+from tiny_ml.engine.trainer import CMAES
 from tiny_ml.sim.harness import TaskHarness
 from tiny_ml.sim.tasks.cartpole import CartPoleTask
 from tiny_ml.sim.tasks.xor import XorTask
@@ -12,36 +15,70 @@ from tiny_ml.sim.tasks.xor import XorTask
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Inspect NDP growth and score a phenotype on XOR or CartPole."
+        description="Train an NDP genome by growing graphs and scoring them."
     )
     parser.add_argument("--task", choices=("xor", "cartpole"), default="xor")
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--embedding-dim", type=int, default=1)
     parser.add_argument("--seed", type=int, default=0)
-    parser.add_argument(
-        "--engine",
-        choices=("dummy",),
-        default="dummy",
-        help="Only the dummy engine is wired until the real NDP is implemented.",
-    )
+    parser.add_argument("--generations", type=int, default=1)
+    parser.add_argument("--popsize", type=int, default=4)
+    parser.add_argument("--sigma", type=float, default=0.1)
     args = parser.parse_args(argv)
 
-    engine = DummyNdpEngine()
-    seed_spec = SeedSpec(n_nodes=1, embedding_dim=args.embedding_dim)
-    lab = GrowthLab()
-    development = lab.develop(engine, seed_spec, args.cycles)
-    final = development.snapshots[-1]
-    print(
-        f"grew {final.n_nodes} nodes and {final.n_edges} edges "
-        f"after {args.cycles} cycles"
+    if args.generations < 1:
+        raise ValueError("generations must be >= 1")
+    if args.popsize < 1:
+        raise ValueError("popsize must be >= 1")
+
+    np.random.seed(args.seed)
+    engine = NdpEngine()
+    task = XorTask() if args.task == "xor" else CartPoleTask()
+    harness = TaskHarness()
+    genome_size = _genome_size(engine, n_nodes=1, embedding_dim=args.embedding_dim)
+    trainer = CMAES(
+        mu=tuple(0.0 for _ in range(genome_size)),
+        sigma=args.sigma,
+        covariance=np.eye(genome_size) * (args.sigma**2),
     )
 
-    task = XorTask() if args.task == "xor" else CartPoleTask()
     try:
-        report = TaskHarness(lab).evaluate(
+        best_fitness = float("-inf")
+        for generation in range(args.generations):
+            scored: list[tuple[tuple[float, ...], float]] = []
+            for _ in range(args.popsize):
+                theta = trainer.draw_new_agent()
+                seed_spec = SeedSpec(
+                    n_nodes=1,
+                    embedding_dim=args.embedding_dim,
+                    genome=Genome(theta=theta),
+                )
+                report = harness.evaluate(
+                    engine,
+                    task,
+                    seed_spec,
+                    args.cycles,
+                    env_seed=args.seed,
+                )
+                scored.append((theta, report.fitness))
+                best_fitness = max(best_fitness, report.fitness)
+            trainer.update(scored)
+            mean_fitness = sum(fitness for _theta, fitness in scored) / len(scored)
+            print(
+                f"generation={generation} "
+                f"mean_fitness={mean_fitness:.3f} "
+                f"best_fitness={best_fitness:.3f}"
+            )
+
+        best_seed = SeedSpec(
+            n_nodes=1,
+            embedding_dim=args.embedding_dim,
+            genome=Genome(theta=trainer.get_best_agent()),
+        )
+        best_report = harness.evaluate(
             engine,
             task,
-            seed_spec,
+            best_seed,
             args.cycles,
             env_seed=args.seed,
         )
@@ -49,10 +86,20 @@ def main(argv: list[str] | None = None) -> int:
         task.close()
 
     print(
-        f"{report.task_name} fitness={report.fitness} "
-        f"nodes={report.n_nodes} skipped={report.skipped_undersized}"
+        f"{best_report.task_name} fitness={best_report.fitness} "
+        f"nodes={best_report.n_nodes} skipped={best_report.skipped_undersized}"
     )
     return 0
+
+
+def _genome_size(engine: NdpEngine, n_nodes: int, embedding_dim: int) -> int:
+    layout = layout_for_seed(
+        SeedSpec(n_nodes=n_nodes, embedding_dim=embedding_dim),
+        gnca_hidden_dim=engine._gnca_hidden_dim,
+        replicator_hidden_dim=engine._replicator_hidden_dim,
+        edge_weight_hidden_dim=engine._edge_weight_hidden_dim,
+    )
+    return layout.total_size
 
 
 if __name__ == "__main__":

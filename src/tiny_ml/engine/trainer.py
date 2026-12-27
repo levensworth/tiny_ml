@@ -1,29 +1,48 @@
+from __future__ import annotations
+
 import numpy as np
 
-class CMAES:
-    """Representation of the updater which updates the parameters of a MLP using CMA-ES.
+from tiny_ml.domain.ndp import Theta
 
-    This updater is responsible for updating the parameters of a MLP using CMA-ES.
-    It is a simple CMA-ES that takes in the parameters of the MLP and updates them using CMA-ES.
-    The parameters are then used to determine the weight of the edge between the two nodes.
+
+class CMAES:
+    """Black-box search over NDP genomes.
+
+    The trainer owns the search distribution. It draws candidate `theta`
+    vectors and updates from `(theta, fitness)` pairs. It does not grow
+    graphs or score tasks.
     """
 
     _TOP_N_AGENTS = 10
-    def _init__(self, mu: tuple[float, ...], sigma: float, C: np.ndarray) -> None:
+
+    def __init__(self, mu: Theta, sigma: float, covariance: np.ndarray) -> None:
         self._mu = mu
         self._sigma = sigma
-        self._C = C
+        self._covariance = covariance
 
-    def update(self, scored_agents_theta: list[tuple[float, ...]]) -> None:
-        # update mu
-        self._mu = np.mean(scored_agents_theta[0:self._TOP_N_AGENTS], axis=0)
-        #  update sigma
-        self._sigma = np.std(scored_agents_theta[0:self._TOP_N_AGENTS], axis=0)
-        #  update the convariance matrix C
-        self._C = np.cov(scored_agents_theta[0], rowvar=False)
+    def update(self, scored_agents: list[tuple[Theta, float]]) -> None:
+        if not scored_agents:
+            raise ValueError("CMA-ES update needs at least one scored genome")
 
-    def get_best_agent(self) -> tuple[float, ...]:
+        ranked = sorted(scored_agents, key=lambda item: item[1], reverse=True)
+        elite = [theta for theta, _fitness in ranked[: self._TOP_N_AGENTS]]
+        matrix = np.asarray(elite, dtype=float)
+        self._mu = tuple(float(value) for value in matrix.mean(axis=0))
+        if matrix.shape[0] == 1:
+            self._sigma = float(self._sigma)
+            return
+        self._sigma = float(np.mean(matrix.std(axis=0)))
+        covariance = np.cov(matrix, rowvar=False)
+        if covariance.ndim == 0:
+            covariance = np.array([[float(covariance)]], dtype=float)
+        self._covariance = np.asarray(covariance, dtype=float)
+
+    def get_best_agent(self) -> Theta:
         return self._mu
 
-    def draw_new_agent(self) -> tuple[float, ...]:
-        return np.random.multivariate_normal(self._mu, self._C)
+    def draw_new_agent(self) -> Theta:
+        sample = np.random.multivariate_normal(
+            mean=np.asarray(self._mu, dtype=float),
+            cov=self._covariance,
+        )
+        return tuple(float(value) for value in np.atleast_1d(sample))
