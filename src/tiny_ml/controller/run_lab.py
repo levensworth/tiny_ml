@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--generations", type=int, default=1)
     parser.add_argument("--popsize", type=int, default=4)
-    parser.add_argument("--sigma", type=float, default=0.1)
+    parser.add_argument("--sigma", type=float, default=1.0)
     args = parser.parse_args(argv)
 
     if args.generations < 1:
@@ -60,6 +60,15 @@ def main(argv: list[str] | None = None) -> int:
                     args.cycles,
                     env_seed=args.seed,
                 )
+
+                for trace in report.query_traces:
+                    print(
+                        trace.observation,
+                        "outputs=", trace.outputs,
+                        "action=", trace.action,
+                        "expected=", trace.expected,
+                        "reward=", trace.reward,
+                    )
                 scored.append((theta, report.fitness))
                 best_fitness = max(best_fitness, report.fitness)
             trainer.update(scored)
@@ -69,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"mean_fitness={mean_fitness:.3f} "
                 f"best_fitness={best_fitness:.3f}"
             )
+
+            
 
         best_seed = SeedSpec(
             n_nodes=1,

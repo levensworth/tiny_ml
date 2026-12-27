@@ -71,6 +71,10 @@ class ReplicatorModel:
         output = self.mlp(torch.tensor(node.embedding, dtype=torch.float32))
         return bool(output.reshape(-1)[0].item() > 0.0)
 
+    def replication_score(self, node: NodeView) -> float:
+        output = self.mlp(torch.tensor(node.embedding, dtype=torch.float32))
+        return float(output.reshape(-1)[0].item())
+
     def update_model_weights(self, theta: Theta) -> None:
         self.mlp.load_theta(theta)
 
@@ -94,10 +98,7 @@ class GNCAModel:
 
     def create_new_embeddings(self, node: NodeView) -> NodeView:
         update = self.mlp(torch.tensor(node.embedding, dtype=torch.float32))
-        delta = tuple(float(value) for value in update.reshape(-1).tolist())
-        new_embedding = tuple(
-            node.embedding[index] + delta[index] for index in range(len(node.embedding))
-        )
+        new_embedding = tuple(float(value) for value in update.reshape(-1).tolist())
         return NodeView(id=node.id, embedding=new_embedding)
 
     def update_model_weights(self, theta: Theta) -> None:

@@ -19,12 +19,18 @@ class CMAES:
         self._mu = mu
         self._sigma = sigma
         self._covariance = covariance
+        self._best_theta = mu
+        self._best_fitness = float("-inf")
 
     def update(self, scored_agents: list[tuple[Theta, float]]) -> None:
         if not scored_agents:
             raise ValueError("CMA-ES update needs at least one scored genome")
 
         ranked = sorted(scored_agents, key=lambda item: item[1], reverse=True)
+        best_theta, best_fitness = ranked[0]
+        if best_fitness >= self._best_fitness:
+            self._best_theta = best_theta
+            self._best_fitness = best_fitness
         elite = [theta for theta, _fitness in ranked[: self._TOP_N_AGENTS]]
         matrix = np.asarray(elite, dtype=float)
         self._mu = tuple(float(value) for value in matrix.mean(axis=0))
@@ -38,7 +44,7 @@ class CMAES:
         self._covariance = np.asarray(covariance, dtype=float)
 
     def get_best_agent(self) -> Theta:
-        return self._mu
+        return self._best_theta
 
     def draw_new_agent(self) -> Theta:
         sample = np.random.multivariate_normal(

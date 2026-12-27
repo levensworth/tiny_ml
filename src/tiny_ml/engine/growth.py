@@ -194,20 +194,32 @@ class NdpEngine(INdpEngine):
         snapshot: GraphSnapshot,
         edge_weight_model: EdgeWeightModel,
     ) -> GraphSnapshot:
+        if snapshot.n_nodes < 2:
+            return snapshot
+
         nodes = {node.id: node for node in snapshot.nodes}
-        edges = tuple(
-            EdgeView(
-                src=edge.src,
-                dst=edge.dst,
-                weight=edge_weight_model.get_weight(nodes[edge.src], nodes[edge.dst]),
+        pairwise_weights: dict[tuple[int, int], float] = {}
+        edges: list[EdgeView] = []
+        for edge in snapshot.edges:
+            pair = (edge.src, edge.dst) if edge.src <= edge.dst else (edge.dst, edge.src)
+            if pair not in pairwise_weights:
+                pairwise_weights[pair] = edge_weight_model.get_weight(
+                    nodes[pair[0]],
+                    nodes[pair[1]],
+                )
+            edges.append(
+                EdgeView(
+                    src=edge.src,
+                    dst=edge.dst,
+                    weight=pairwise_weights[pair],
+                )
             )
-            for edge in snapshot.edges
-        )
+        updated_edges = tuple(edges)
         return GraphSnapshot(
             cycle=snapshot.cycle,
             nodes=snapshot.nodes,
-            edges=edges,
-            diameter=undirected_diameter(snapshot.n_nodes, edges),
+            edges=updated_edges,
+            diameter=undirected_diameter(snapshot.n_nodes, updated_edges),
         )
 
     def _apply_replicator_model(
@@ -225,7 +237,7 @@ class NdpEngine(INdpEngine):
 
         for node in parents:
             updated_parent = NodeView(id=node.id, embedding=new_embeddings[node.id])
-            if not programs.replicator.should_replicate(updated_parent):
+            if programs.replicator.replication_score(updated_parent) <= 0.0:
                 continue
             neighbors = _neighbor_ids(snapshot, node.id)
             parent_ids = (node.id,) + neighbors
@@ -264,22 +276,16 @@ class NdpEngine(INdpEngine):
         snapshot = state.snapshot
         thinking_time = max(snapshot.diameter, 1)
         embeddings = {node.id: node.embedding for node in snapshot.nodes}
-        nodes = {node.id: node for node in snapshot.nodes}
 
         for _ in range(thinking_time):
+            pooled = _weighted_pool(snapshot, embeddings)
             next_embeddings: dict[int, tuple[float, ...]] = {}
-            for node_id, embedding in embeddings.items():
-                neighbor_ids = _neighbor_ids(snapshot, node_id)
-                pooled = _mean_embedding(
-                    (embedding,)
-                    + tuple(embeddings[neighbor_id] for neighbor_id in neighbor_ids)
-                )
+            for node_id, embedding in pooled.items():
                 updated = gnca_model.create_new_embeddings(
-                    NodeView(id=node_id, embedding=pooled)
+                    NodeView(id=node_id, embedding=embedding)
                 )
                 next_embeddings[node_id] = updated.embedding
             embeddings = next_embeddings
-        del nodes
         return embeddings
 
 
@@ -304,9 +310,39 @@ def _seed_embeddings(
 def _complete_edges(n_nodes: int) -> tuple[EdgeView, ...]:
     edges: list[EdgeView] = []
     for src in range(n_nodes):
-        for dst in range(src + 1, n_nodes):
+        for dst in range(src, n_nodes):
             edges.append(EdgeView(src=src, dst=dst, weight=1.0))
     return tuple(edges)
+
+
+def _weighted_pool(
+    snapshot: GraphSnapshot,
+    embeddings: dict[int, tuple[float, ...]],
+) -> dict[int, tuple[float, ...]]:
+    weights = weight_matrix_from_edges(
+        snapshot.n_nodes,
+        snapshot.edges,
+        directed=False,
+    )
+    id_to_index = {node.id: index for index, node in enumerate(snapshot.nodes)}
+    pooled: dict[int, tuple[float, ...]] = {}
+    width = len(next(iter(embeddings.values())))
+    for node in snapshot.nodes:
+        index = id_to_index[node.id]
+        incoming = weights[index]
+        if all(weight == 0.0 for weight in incoming):
+            pooled[node.id] = embeddings[node.id]
+            continue
+        accumulated = [0.0] * width
+        for source in snapshot.nodes:
+            weight = weights[id_to_index[source.id]][index]
+            if weight == 0.0:
+                continue
+            source_embedding = embeddings[source.id]
+            for dim in range(width):
+                accumulated[dim] += weight * source_embedding[dim]
+        pooled[node.id] = tuple(accumulated)
+    return pooled
 
 
 def _neighbor_ids(snapshot: GraphSnapshot, node_id: int) -> tuple[int, ...]:
