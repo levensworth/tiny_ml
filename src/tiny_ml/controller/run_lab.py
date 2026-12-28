@@ -62,14 +62,14 @@ def main(argv: list[str] | None = None) -> int:
                     env_seed=args.seed,
                 )
 
-                for trace in report.query_traces:
-                    print(
-                        trace.observation,
-                        "outputs=", trace.outputs,
-                        "action=", trace.action,
-                        "expected=", trace.expected,
-                        "reward=", trace.reward,
-                    )
+                # for trace in report.query_traces:
+                #     print(
+                #         trace.observation,
+                #         "outputs=", trace.outputs,
+                #         "action=", trace.action,
+                #         "expected=", trace.expected,
+                #         "reward=", trace.reward,
+                #     )
                 scored.append((theta, report.fitness))
                 best_fitness = max(best_fitness, report.fitness)
             trainer.update(scored)
