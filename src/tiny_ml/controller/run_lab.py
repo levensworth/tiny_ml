@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import webbrowser
+from pathlib import Path
 
 import numpy as np
 
@@ -9,6 +11,8 @@ from tiny_ml.engine.genome import layout_for_seed
 from tiny_ml.engine.growth import NdpEngine
 from tiny_ml.engine.trainer import CMAES
 from tiny_ml.sim.harness import TaskHarness
+from tiny_ml.sim.html_replay import write_transport_html
+from tiny_ml.sim.replay import record_transport_replay
 from tiny_ml.sim.tasks.cartpole import CartPoleTask
 from tiny_ml.sim.tasks.transport import TransportTask
 from tiny_ml.sim.tasks.xor import XorTask
@@ -25,6 +29,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--generations", type=int, default=1)
     parser.add_argument("--popsize", type=int, default=4)
     parser.add_argument("--sigma", type=float, default=1.0)
+    parser.add_argument(
+        "--render",
+        action="store_true",
+        help="write an HTML replay of the best transport episode",
+    )
+    parser.add_argument(
+        "--render-path",
+        type=Path,
+        default=Path("transport_replay.html"),
+        help="output path for the HTML replay",
+    )
+    parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="write the HTML replay without opening a browser",
+    )
     args = parser.parse_args(argv)
 
     if args.generations < 1:
@@ -100,6 +120,20 @@ def main(argv: list[str] | None = None) -> int:
             args.cycles,
             env_seed=args.seed,
         )
+        if args.render:
+            if not isinstance(task, TransportTask):
+                raise ValueError("--render is only supported for --task transport")
+            replay = record_transport_replay(
+                engine,
+                task,
+                best_seed,
+                args.cycles,
+                env_seed=args.seed,
+            )
+            html_path = write_transport_html(replay, args.render_path)
+            print(f"wrote replay to {html_path.resolve()}")
+            if not args.no_open:
+                webbrowser.open(html_path.resolve().as_uri())
     finally:
         task.close()
 

@@ -19,6 +19,8 @@ N_FOOD = 3
 NEST_SIZE = 3
 MAX_STEPS = 200
 PUSH_THRESHOLD = 2
+FOOD_PROGRESS_REWARD = 0.05
+TOUCH_REWARD = 0.05
 
 NEST_ROW_START = 1
 NEST_COL_START = 1
@@ -173,6 +175,7 @@ class TransportTask(ICollectiveTask):
         deltas = tuple(_action_to_delta(action) for action in actions)
         dist_before = _mean_food_distance(tuple(self._active_food()))
         delivered_before = len(self._delivered)
+        touches_before = self._touching_agents()
 
         self._apply_food_pushes(deltas)
         self._apply_agent_moves(deltas)
@@ -180,9 +183,11 @@ class TransportTask(ICollectiveTask):
 
         food_after = self._active_food()
         dist_after = _mean_food_distance(tuple(food_after))
+        new_touches = self._touching_agents() - touches_before
 
         reward = float(len(self._delivered) - delivered_before)
-        reward += 0.01 * (dist_before - dist_after)
+        reward += FOOD_PROGRESS_REWARD * (dist_before - dist_after)
+        reward += TOUCH_REWARD * float(len(new_touches))
 
         self._step_count += 1
         truncated = self._step_count >= self._max_steps
@@ -211,6 +216,15 @@ class TransportTask(ICollectiveTask):
     def food_positions(self) -> tuple[tuple[int, int], ...]:
         return tuple(self._food)
 
+    def food_delivered(self) -> tuple[bool, ...]:
+        return tuple(
+            position in self._delivered or _in_nest(position[0], position[1])
+            for position in self._food
+        )
+
+    def grid_size(self) -> int:
+        return self._grid_size
+
     def load_state(
         self,
         *,
@@ -225,6 +239,16 @@ class TransportTask(ICollectiveTask):
         self._step_count = 0
         self._prev_mean_dist = _mean_food_distance(tuple(self._active_food()))
         return tuple(self._observe(index) for index in range(self._n_agents))
+
+    def _touching_agents(self) -> set[int]:
+        food_cells = tuple(self._active_food())
+        touching: set[int] = set()
+        for agent_index, (row, col) in enumerate(self._agents):
+            for food_row, food_col in food_cells:
+                if max(abs(row - food_row), abs(col - food_col)) == 1:
+                    touching.add(agent_index)
+                    break
+        return touching
 
     def _active_food(self) -> list[tuple[int, int]]:
         return [

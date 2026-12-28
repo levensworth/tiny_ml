@@ -63,6 +63,30 @@ def test_food_in_nest_scores() -> None:
     assert result.terminated is True
 
 
+def test_moving_food_closer_to_nest_increases_reward() -> None:
+    task = TransportTask(n_agents=2, n_food=1)
+    task.load_state(
+        agents=((5, 6), (4, 6)),
+        food=((5, 5),),
+    )
+    result = task.step(((0, 0, 1, 0), (0, 0, 1, 0)))
+    assert task.food_positions() == ((5, 4),)
+    assert result.reward > 0.0
+
+
+def test_newly_touching_food_gives_small_reward() -> None:
+    task = TransportTask(n_agents=1, n_food=1)
+    task.load_state(
+        agents=((5, 3),),
+        food=((5, 5),),
+    )
+    approach = task.step(((0, 0, 0, 1),))
+    assert task.agent_positions() == ((5, 4),)
+    assert approach.reward > 0.0
+    stay = task.step(((0, 0, 0, 0),))
+    assert stay.reward == 0.0
+
+
 def test_timeout_truncates_episode() -> None:
     task = TransportTask(n_agents=1, n_food=1, max_steps=3)
     task.load_state(agents=((8, 8),), food=((8, 10),))
