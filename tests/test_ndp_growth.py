@@ -28,6 +28,41 @@ def test_seed_graph_includes_the_dense_self_link() -> None:
     assert state.snapshot.edges == (EdgeView(src=0, dst=0, weight=1.0),)
 
 
+def test_seed_growth_skips_thinking_when_diameter_is_zero() -> None:
+    engine = NdpEngine()
+    genome = _engine_genome(engine, embedding_dim=1, fill=0.7)
+    state = engine.seed(SeedSpec(n_nodes=1, embedding_dim=1, genome=genome))
+    programs = engine._programs_from_genome(state)
+    seed_embedding = state.snapshot.nodes[0].embedding
+
+    updated = engine._apply_gnca_model(state, programs.gnca)
+
+    assert state.snapshot.diameter == 0
+    assert updated[0] == seed_embedding
+
+
+def test_gnca_and_weight_models_bound_outputs_with_tanh() -> None:
+    engine = NdpEngine()
+    genome = _engine_genome(engine, embedding_dim=1, fill=3.0)
+    state = engine.seed(SeedSpec(n_nodes=1, embedding_dim=1, genome=genome))
+    programs = engine._programs_from_genome(state)
+
+    embedding = programs.gnca.create_new_embeddings(
+        NodeView(id=0, embedding=(8.0,))
+    ).embedding
+    weight = programs.edge_weight.get_weight(
+        NodeView(id=0, embedding=(8.0,)),
+        NodeView(id=1, embedding=(-8.0,)),
+    )
+    replicator_score = programs.replicator.replication_score(
+        NodeView(id=0, embedding=(8.0,))
+    )
+
+    assert all(-1.0 <= value <= 1.0 for value in embedding)
+    assert -1.0 <= weight <= 1.0
+    assert abs(replicator_score) > 1.0
+
+
 def test_weighted_pool_separates_equal_embeddings_when_degrees_differ() -> None:
     snapshot = GraphSnapshot(
         cycle=1,
@@ -118,7 +153,7 @@ def test_xor_outputs_can_differ_after_seed_self_link_growth() -> None:
     rng = np.random.default_rng(0)
     spreads: list[float] = []
     fitnesses: list[float] = []
-    for _ in range(200):
+    for _ in range(400):
         theta = tuple(float(value) for value in rng.normal(0.0, 1.0, size=layout.total_size))
         report = harness.evaluate(
             engine,

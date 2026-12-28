@@ -13,11 +13,16 @@ from tiny_ml.domain.ndp import NodeView, Theta
 
 
 class SimpleMLP(nn.Module):
-    def __init__(self, layer_sizes: tuple[int, ...]) -> None:
+    def __init__(
+        self,
+        layer_sizes: tuple[int, ...],
+        last_layer_activated: bool = False,
+    ) -> None:
         super().__init__()
         if len(layer_sizes) < 2:
             raise ValueError("layer_sizes must contain at least input and output dims")
         self.layer_sizes = layer_sizes
+        self.last_layer_activated = last_layer_activated
         layers: list[nn.Module] = []
         for index, (in_dim, out_dim) in enumerate(
             zip(layer_sizes[:-1], layer_sizes[1:], strict=True)
@@ -25,6 +30,8 @@ class SimpleMLP(nn.Module):
             layers.append(nn.Linear(in_dim, out_dim))
             if index < len(layer_sizes) - 2:
                 layers.append(nn.Tanh())
+        if last_layer_activated:
+            layers.append(nn.Tanh())
         self.layers = nn.ModuleList(layers)
 
     @classmethod
@@ -32,8 +39,9 @@ class SimpleMLP(nn.Module):
         cls,
         layer_sizes: tuple[int, ...],
         flattened_weights: Theta,
+        last_layer_activated: bool = False,
     ) -> SimpleMLP:
-        mlp = cls(layer_sizes)
+        mlp = cls(layer_sizes, last_layer_activated=last_layer_activated)
         mlp.load_theta(flattened_weights)
         return mlp
 

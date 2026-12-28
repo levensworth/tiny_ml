@@ -173,6 +173,7 @@ class NdpEngine(INdpEngine):
                 SimpleMLP.from_weights(
                     (embedding_dim, self._gnca_hidden_dim, embedding_dim),
                     unpacked.gnca_theta,
+                    last_layer_activated=True,
                 )
             ),
             replicator=ReplicatorModel(
@@ -185,6 +186,7 @@ class NdpEngine(INdpEngine):
                 SimpleMLP.from_weights(
                     (embedding_dim * 2, self._edge_weight_hidden_dim, 1),
                     unpacked.edge_weight_theta,
+                    last_layer_activated=True,
                 )
             ),
         )
@@ -274,7 +276,7 @@ class NdpEngine(INdpEngine):
         gnca_model: GNCAModel,
     ) -> dict[int, tuple[float, ...]]:
         snapshot = state.snapshot
-        thinking_time = max(snapshot.diameter, 1)
+        thinking_time = snapshot.diameter + self._extra_thinking_time
         embeddings = {node.id: node.embedding for node in snapshot.nodes}
 
         for _ in range(thinking_time):
