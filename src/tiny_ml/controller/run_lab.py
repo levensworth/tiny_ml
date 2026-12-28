@@ -10,6 +10,7 @@ from tiny_ml.engine.growth import NdpEngine
 from tiny_ml.engine.trainer import CMAES
 from tiny_ml.sim.harness import TaskHarness
 from tiny_ml.sim.tasks.cartpole import CartPoleTask
+from tiny_ml.sim.tasks.transport import TransportTask
 from tiny_ml.sim.tasks.xor import XorTask
 
 
@@ -17,7 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Train an NDP genome by growing graphs and scoring them."
     )
-    parser.add_argument("--task", choices=("xor", "cartpole"), default="xor")
+    parser.add_argument("--task", choices=("xor", "cartpole", "transport"), default="xor")
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--embedding-dim", type=int, default=1)
     parser.add_argument("--seed", type=int, default=0)
@@ -33,7 +34,12 @@ def main(argv: list[str] | None = None) -> int:
 
     np.random.seed(args.seed)
     engine = NdpEngine()
-    task = XorTask() if args.task == "xor" else CartPoleTask()
+    if args.task == "xor":
+        task = XorTask()
+    elif args.task == "cartpole":
+        task = CartPoleTask()
+    else:
+        task = TransportTask()
     harness = TaskHarness()
     genome_size = _genome_size(engine, n_nodes=1, embedding_dim=args.embedding_dim)
     trainer = CMAES(
