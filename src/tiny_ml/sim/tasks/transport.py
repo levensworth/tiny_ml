@@ -19,13 +19,13 @@ N_FOOD = 3
 NEST_SIZE = 3
 MAX_STEPS = 200
 PUSH_THRESHOLD = 2
-FOOD_PROGRESS_REWARD = 0.05
-TOUCH_REWARD = 0.05
+FOOD_VISION_RADIUS = 2
 
 NEST_ROW_START = 1
 NEST_COL_START = 1
 
-OBS_DIM = 26
+# Own position (2), 8 neighbors x agent/food/nest (24), nearest visible food offset (2)
+OBS_DIM = 28
 ACTION_DIM = 4
 
 # Neighborhood offsets: N, NE, E, SE, S, SW, W, NW
@@ -45,7 +45,7 @@ TRANSPORT_SPEC = TaskSpec(
     observation_dim=OBS_DIM,
     action_dim=ACTION_DIM,
     action_kind=ActionKind.DISCRETE,
-    min_nodes=30,
+    min_nodes=OBS_DIM + ACTION_DIM,
     kind=TaskKind.COLLECTIVE,
 )
 
@@ -89,18 +89,26 @@ def _action_to_delta(action: Action) -> tuple[int, int]:
     return (dy, dx)
 
 
-def _mean_food_distance(food: tuple[tuple[int, int], ...]) -> float:
-    if not food:
-        return 0.0
-    total = 0.0
-    for row, col in food:
-        best = min(
-            abs(row - nest_row) + abs(col - nest_col)
-            for nest_row in range(NEST_ROW_START, NEST_ROW_START + NEST_SIZE)
-            for nest_col in range(NEST_COL_START, NEST_COL_START + NEST_SIZE)
-        )
-        total += float(best)
-    return total / len(food)
+def _nearest_food_offset(
+    position: tuple[int, int],
+    food: tuple[tuple[int, int], ...],
+) -> tuple[float, float]:
+    """Relative (row, col) of the closest food in view, scaled to [-1, 1].
+
+    Returns (0, 0) when no food is in view. Agents never share a cell with
+    food, so that value is unambiguous.
+    """
+    row, col = position
+    offsets = tuple((food_row - row, food_col - col) for food_row, food_col in food)
+    visible = tuple(
+        offset
+        for offset in offsets
+        if max(abs(offset[0]), abs(offset[1])) <= FOOD_VISION_RADIUS
+    )
+    if not visible:
+        return (0.0, 0.0)
+    d_row, d_col = min(visible, key=lambda offset: abs(offset[0]) + abs(offset[1]))
+    return (d_row / FOOD_VISION_RADIUS, d_col / FOOD_VISION_RADIUS)
 
 
 class TransportTask(ICollectiveTask):
@@ -123,7 +131,6 @@ class TransportTask(ICollectiveTask):
         self._food: list[tuple[int, int]] = []
         self._delivered: set[tuple[int, int]] = set()
         self._step_count = 0
-        self._prev_mean_dist = 0.0
 
     def spec(self) -> TaskSpec:
         return TRANSPORT_SPEC
@@ -157,13 +164,11 @@ class TransportTask(ICollectiveTask):
             while True:
                 row = self._rng.randint(1, self._grid_size - 2)
                 col = self._rng.randint(1, self._grid_size - 2)
-                if (row, col) not in occupied:
+                if (row, col) not in occupied and (row, col) not in nest_cells:
                     occupied.add((row, col))
                     self._food.append((row, col))
                     break
 
-        active_food = tuple(self._active_food())
-        self._prev_mean_dist = _mean_food_distance(active_food)
         return tuple(self._observe(index) for index in range(self._n_agents))
 
     def step(self, actions: tuple[Action, ...]) -> CollectiveStepResult:
@@ -173,21 +178,15 @@ class TransportTask(ICollectiveTask):
             )
 
         deltas = tuple(_action_to_delta(action) for action in actions)
-        dist_before = _mean_food_distance(tuple(self._active_food()))
         delivered_before = len(self._delivered)
-        touches_before = self._touching_agents()
 
         self._apply_food_pushes(deltas)
         self._apply_agent_moves(deltas)
         self._mark_delivered()
 
         food_after = self._active_food()
-        dist_after = _mean_food_distance(tuple(food_after))
-        new_touches = self._touching_agents() - touches_before
 
         reward = float(len(self._delivered) - delivered_before)
-        reward += FOOD_PROGRESS_REWARD * (dist_before - dist_after)
-        reward += TOUCH_REWARD * float(len(new_touches))
 
         self._step_count += 1
         truncated = self._step_count >= self._max_steps
@@ -237,18 +236,7 @@ class TransportTask(ICollectiveTask):
         self._food = list(food)
         self._delivered = set()
         self._step_count = 0
-        self._prev_mean_dist = _mean_food_distance(tuple(self._active_food()))
         return tuple(self._observe(index) for index in range(self._n_agents))
-
-    def _touching_agents(self) -> set[int]:
-        food_cells = tuple(self._active_food())
-        touching: set[int] = set()
-        for agent_index, (row, col) in enumerate(self._agents):
-            for food_row, food_col in food_cells:
-                if max(abs(row - food_row), abs(col - food_col)) == 1:
-                    touching.add(agent_index)
-                    break
-        return touching
 
     def _active_food(self) -> list[tuple[int, int]]:
         return [
@@ -264,12 +252,14 @@ class TransportTask(ICollectiveTask):
             col / (self._grid_size - 1),
         ]
         agent_cells = {self._agents[index] for index in range(self._n_agents) if index != agent_index}
-        food_cells = set(self._active_food())
+        active_food = tuple(self._active_food())
+        food_cells = set(active_food)
         for d_row, d_col in NEIGHBOR_OFFSETS:
             n_row, n_col = row + d_row, col + d_col
             values.append(1.0 if (n_row, n_col) in agent_cells else 0.0)
             values.append(1.0 if (n_row, n_col) in food_cells else 0.0)
             values.append(1.0 if _in_nest(n_row, n_col) else 0.0)
+        values.extend(_nearest_food_offset((row, col), active_food))
         if len(values) != OBS_DIM:
             raise RuntimeError(f"observation length {len(values)} != {OBS_DIM}")
         return tuple(values)
@@ -286,7 +276,7 @@ class TransportTask(ICollectiveTask):
         return face
 
     def _apply_food_pushes(self, deltas: tuple[tuple[int, int], ...]) -> None:
-        occupied = self._occupied_cells(exclude_food_index=None)
+        occupied = self._occupied_cells()
         for food_index, (f_row, f_col) in enumerate(self._food):
             if (f_row, f_col) in self._delivered or _in_nest(f_row, f_col):
                 continue
@@ -304,7 +294,7 @@ class TransportTask(ICollectiveTask):
                 if dest in occupied:
                     continue
                 self._food[food_index] = dest
-                occupied = self._occupied_cells(exclude_food_index=None)
+                occupied = self._occupied_cells()
                 break
 
     def _apply_agent_moves(self, deltas: tuple[tuple[int, int], ...]) -> None:
@@ -327,15 +317,8 @@ class TransportTask(ICollectiveTask):
                 blocked.add(position)
         return blocked
 
-    def _occupied_cells(self, exclude_food_index: int | None) -> set[tuple[int, int]]:
-        occupied = set(self._agents)
-        for index, position in enumerate(self._food):
-            if index == exclude_food_index:
-                continue
-            if position in self._delivered or _in_nest(position[0], position[1]):
-                continue
-            occupied.add(position)
-        return occupied
+    def _occupied_cells(self) -> set[tuple[int, int]]:
+        return set(self._agents) | set(self._food)
 
     def _mark_delivered(self) -> None:
         for position in self._food:

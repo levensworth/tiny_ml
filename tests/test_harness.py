@@ -67,10 +67,10 @@ def test_harness_runs_one_transport_episode_with_dummy_engine() -> None:
         DummyNdpEngine(),
         task,
         SeedSpec(n_nodes=1, embedding_dim=5),
-        cycles=29,
+        cycles=31,
         env_seed=0,
     )
     assert report.skipped_undersized is False
-    assert report.n_nodes == 30
+    assert report.n_nodes == 32
     assert len(report.episode_traces) == 1
     assert report.fitness == report.episode_traces[0].total_reward

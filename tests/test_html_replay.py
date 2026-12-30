@@ -15,11 +15,11 @@ def test_record_transport_replay_captures_reset_and_steps() -> None:
         DummyNdpEngine(),
         TransportTask(),
         SeedSpec(n_nodes=1, embedding_dim=5),
-        cycles=29,
+        cycles=31,
         env_seed=0,
     )
     assert replay.skipped_undersized is False
-    assert replay.n_nodes == 30
+    assert replay.n_nodes == 32
     assert len(replay.frames) >= 2
     first = replay.frames[0]
     assert first.step == 0
@@ -33,7 +33,7 @@ def test_write_transport_html_embeds_positions(tmp_path: Path) -> None:
         DummyNdpEngine(),
         TransportTask(),
         SeedSpec(n_nodes=1, embedding_dim=5),
-        cycles=29,
+        cycles=31,
         env_seed=0,
     )
     path = write_transport_html(replay, tmp_path / "replay.html")

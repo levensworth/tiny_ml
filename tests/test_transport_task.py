@@ -15,7 +15,8 @@ def test_transport_spec_matches_collective_io() -> None:
     assert spec.name == "transport"
     assert spec.observation_dim == OBS_DIM
     assert spec.action_dim == ACTION_DIM
-    assert spec.min_nodes == 30
+    assert spec.observation_dim == 28
+    assert spec.min_nodes == 32
     assert spec.kind.value == "collective"
 
 
@@ -63,28 +64,56 @@ def test_food_in_nest_scores() -> None:
     assert result.terminated is True
 
 
-def test_moving_food_closer_to_nest_increases_reward() -> None:
+def test_moving_food_without_delivery_gives_no_reward() -> None:
     task = TransportTask(n_agents=2, n_food=1)
-    task.load_state(
-        agents=((5, 6), (4, 6)),
-        food=((5, 5),),
-    )
+    task.load_state(agents=((5, 6), (4, 6)), food=((5, 5),))
     result = task.step(((0, 0, 1, 0), (0, 0, 1, 0)))
     assert task.food_positions() == ((5, 4),)
-    assert result.reward > 0.0
+    assert result.reward == 0.0
 
 
-def test_newly_touching_food_gives_small_reward() -> None:
+def test_touching_food_gives_no_reward() -> None:
     task = TransportTask(n_agents=1, n_food=1)
-    task.load_state(
-        agents=((5, 3),),
-        food=((5, 5),),
-    )
-    approach = task.step(((0, 0, 0, 1),))
+    task.load_state(agents=((5, 3),), food=((5, 5),))
+    result = task.step(((0, 0, 0, 1),))
     assert task.agent_positions() == ((5, 4),)
-    assert approach.reward > 0.0
-    stay = task.step(((0, 0, 0, 0),))
-    assert stay.reward == 0.0
+    assert result.reward == 0.0
+
+
+def test_pushing_food_into_nest_gives_exactly_one() -> None:
+    task = TransportTask(n_agents=2, n_food=1)
+    task.load_state(agents=((2, 5), (3, 5)), food=((2, 4),))
+    result = task.step(((0, 0, 1, 0), (0, 0, 1, 0)))
+    assert task.food_positions() == ((2, 3),)
+    assert result.reward == 1.0
+    assert result.terminated is True
+
+
+def test_food_offset_appears_only_within_two_cells() -> None:
+    task = TransportTask(n_agents=1, n_food=1)
+    assert task.load_state(agents=((8, 8),), food=((6, 9),))[0][-2:] == (-1.0, 0.5)
+    assert task.load_state(agents=((8, 8),), food=((10, 10),))[0][-2:] == (1.0, 1.0)
+    assert task.load_state(agents=((8, 8),), food=((8, 11),))[0][-2:] == (0.0, 0.0)
+
+
+def test_food_offset_reports_the_nearest_food() -> None:
+    task = TransportTask(n_agents=1, n_food=2)
+    observations = task.load_state(agents=((8, 8),), food=((10, 8), (8, 7)))
+    assert observations[0][-2:] == (0.0, -0.5)
+
+
+def test_food_never_spawns_in_the_nest() -> None:
+    task = TransportTask()
+    for seed in range(200):
+        task.reset(seed)
+        assert not any(task.food_delivered())
+
+
+def test_delivered_food_blocks_its_nest_cell() -> None:
+    task = TransportTask(n_agents=2, n_food=2)
+    task.load_state(agents=((2, 5), (3, 5)), food=((2, 3), (2, 4)))
+    task.step(((0, 0, 1, 0), (0, 0, 1, 0)))
+    assert task.food_positions() == ((2, 3), (2, 4))
 
 
 def test_timeout_truncates_episode() -> None:
