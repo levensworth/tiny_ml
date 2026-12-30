@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import webbrowser
+from pathlib import Path
 
 import numpy as np
 
@@ -9,7 +11,10 @@ from tiny_ml.engine.genome import layout_for_seed
 from tiny_ml.engine.growth import NdpEngine
 from tiny_ml.engine.trainer import CMAES
 from tiny_ml.sim.harness import TaskHarness
+from tiny_ml.sim.html_replay import write_transport_html
+from tiny_ml.sim.replay import record_transport_replay
 from tiny_ml.sim.tasks.cartpole import CartPoleTask
+from tiny_ml.sim.tasks.transport import TransportTask
 from tiny_ml.sim.tasks.xor import XorTask
 
 
@@ -17,13 +22,29 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Train an NDP genome by growing graphs and scoring them."
     )
-    parser.add_argument("--task", choices=("xor", "cartpole"), default="xor")
+    parser.add_argument("--task", choices=("xor", "cartpole", "transport"), default="xor")
     parser.add_argument("--cycles", type=int, default=4)
     parser.add_argument("--embedding-dim", type=int, default=1)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--generations", type=int, default=1)
     parser.add_argument("--popsize", type=int, default=4)
     parser.add_argument("--sigma", type=float, default=1.0)
+    parser.add_argument(
+        "--render",
+        action="store_true",
+        help="write an HTML replay of the best transport episode",
+    )
+    parser.add_argument(
+        "--render-path",
+        type=Path,
+        default=Path("transport_replay.html"),
+        help="output path for the HTML replay",
+    )
+    parser.add_argument(
+        "--no-open",
+        action="store_true",
+        help="write the HTML replay without opening a browser",
+    )
     args = parser.parse_args(argv)
 
     if args.generations < 1:
@@ -33,7 +54,12 @@ def main(argv: list[str] | None = None) -> int:
 
     np.random.seed(args.seed)
     engine = NdpEngine()
-    task = XorTask() if args.task == "xor" else CartPoleTask()
+    if args.task == "xor":
+        task = XorTask()
+    elif args.task == "cartpole":
+        task = CartPoleTask()
+    else:
+        task = TransportTask()
     harness = TaskHarness()
     genome_size = _genome_size(engine, n_nodes=1, embedding_dim=args.embedding_dim)
     trainer = CMAES(
@@ -94,6 +120,20 @@ def main(argv: list[str] | None = None) -> int:
             args.cycles,
             env_seed=args.seed,
         )
+        if args.render:
+            if not isinstance(task, TransportTask):
+                raise ValueError("--render is only supported for --task transport")
+            replay = record_transport_replay(
+                engine,
+                task,
+                best_seed,
+                args.cycles,
+                env_seed=args.seed,
+            )
+            html_path = write_transport_html(replay, args.render_path)
+            print(f"wrote replay to {html_path.resolve()}")
+            if not args.no_open:
+                webbrowser.open(html_path.resolve().as_uri())
     finally:
         task.close()
 

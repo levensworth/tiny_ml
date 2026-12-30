@@ -1,7 +1,8 @@
-from tiny_ml.domain.interfaces import INdpEngine, ITask
+from tiny_ml.domain.interfaces import ICollectiveTask, INdpEngine, ITask
 from tiny_ml.domain.ndp import (
     Action,
     ActionKind,
+    CollectiveStepResult,
     DevelopmentalState,
     DevelopmentTrace,
     EdgeView,
@@ -39,6 +40,8 @@ __all__ = [
     "Genome",
     "GraphSnapshot",
     "GrowthEvent",
+    "CollectiveStepResult",
+    "ICollectiveTask",
     "INdpEngine",
     "ITask",
     "NodeRole",

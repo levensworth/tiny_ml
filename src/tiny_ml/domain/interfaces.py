@@ -4,6 +4,7 @@ from abc import ABC, abstractmethod
 
 from tiny_ml.domain.ndp import (
     Action,
+    CollectiveStepResult,
     DevelopmentalState,
     GraphSnapshot,
     Observation,
@@ -57,6 +58,31 @@ class ITask(ABC):
 
     @abstractmethod
     def step(self, action: Action) -> StepResult:
+        raise NotImplementedError
+
+    @abstractmethod
+    def decode(self, outputs: Outputs) -> Action:
+        raise NotImplementedError
+
+    def close(self) -> None:
+        return None
+
+
+class ICollectiveTask(ABC):
+    @abstractmethod
+    def spec(self) -> TaskSpec:
+        raise NotImplementedError
+
+    @abstractmethod
+    def n_agents(self) -> int:
+        raise NotImplementedError
+
+    @abstractmethod
+    def reset(self, seed: int | None) -> tuple[Observation, ...]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def step(self, actions: tuple[Action, ...]) -> CollectiveStepResult:
         raise NotImplementedError
 
     @abstractmethod

@@ -18,6 +18,7 @@ class NodeRole(Enum):
 class TaskKind(Enum):
     QUERY = "query"
     EPISODE = "episode"
+    COLLECTIVE = "collective"
 
 
 type Observation = tuple[float, ...]
@@ -115,6 +116,14 @@ class PhenotypeRuntime:
 @dataclass(frozen=True)
 class StepResult:
     observation: Observation
+    reward: float
+    terminated: bool
+    truncated: bool
+
+
+@dataclass(frozen=True)
+class CollectiveStepResult:
+    observations: tuple[Observation, ...]
     reward: float
     terminated: bool
     truncated: bool

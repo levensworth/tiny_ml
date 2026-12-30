@@ -4,6 +4,7 @@ from tiny_ml.domain.ndp import SeedSpec
 from tiny_ml.sim.dummy_engine import DummyNdpEngine
 from tiny_ml.sim.harness import TaskHarness
 from tiny_ml.sim.tasks.cartpole import CartPoleTask
+from tiny_ml.sim.tasks.transport import TransportTask
 from tiny_ml.sim.tasks.xor import XorTask
 
 
@@ -58,3 +59,18 @@ def test_harness_runs_one_cartpole_episode_with_dummy_engine() -> None:
     assert len(report.episode_traces) == 1
     assert report.fitness == report.episode_traces[0].total_reward
     assert report.fitness > 0.0
+
+
+def test_harness_runs_one_transport_episode_with_dummy_engine() -> None:
+    task = TransportTask()
+    report = TaskHarness().evaluate(
+        DummyNdpEngine(),
+        task,
+        SeedSpec(n_nodes=1, embedding_dim=5),
+        cycles=31,
+        env_seed=0,
+    )
+    assert report.skipped_undersized is False
+    assert report.n_nodes == 32
+    assert len(report.episode_traces) == 1
+    assert report.fitness == report.episode_traces[0].total_reward
